@@ -66,6 +66,23 @@ Spanish — Suelta serves LATAM businesses).
 | `verify` returns `connected:true` but `events_this_week: []` | Token fine; calendar simply has no events (or a transient Google API error was swallowed) | Not an error |
 | gcal tools missing from `GET /tool-types` | gcal not connected | Run the calendar preflight |
 
+## Conversation history and exports
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| 400 `{"error":"...","code":"invalid_range"}` | `from`/`to` not `YYYY-MM-DD`, `from` after `to`, or `to` after today in UTC | Fix the dates; days are UTC |
+| 400 `code:"range_too_large"` | More than 92 days | Split into several exports, one after another |
+| 422 `code:"range_requires_export"` with `max_realtime_days` and `hot_since` | History only serves ≤ 7 days starting at `hot_since` or later | Use `POST /conversation-exports` for that range |
+| 400 `code:"invalid_cursor"` | Cursor malformed, or reused with a different `from` | Restart the paging without `cursor` |
+| 409 `code:"export_in_progress"` with `export_id` | The account already has an export running | Poll that `export_id`; don't create another |
+| 429 `code:"export_daily_limit"` | 10 exports already created today (America/Bogota), failed ones included | Tell the user; retry tomorrow |
+| 503 `code:"export_unavailable"` | Exports are not enabled on this deployment | Use history for recent days, or stop |
+| Export `status:"failed"` with `error` `timeout` / `internal_error` | The job stopped or failed twice | Create a new export |
+| Export `done` but no `download_url` | The ZIP expired (kept 7 days) | Create a new export |
+| `curl` 403 on `download_url` | The link is older than 1 h | GET the export again for a fresh one |
+
+These bodies carry the code in `code` and a Spanish message in `error`.
+
 ## General
 
 | Symptom | Cause | Fix |

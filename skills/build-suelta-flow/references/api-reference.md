@@ -265,3 +265,17 @@ money. Full contract in
 Max 20-day range on agent-events. Event types: `tool_success`, `tool_error`,
 `llm_error`, `loop_max_iterations`, `tool_not_found`,
 `repeated_response_suppressed`.
+
+## Conversations by date range
+
+Every conversation of the account, text and stored media. Full contract in
+[conversation-exports.md](conversation-exports.md).
+
+| Method | Path | Scope | Notes |
+|---|---|---|---|
+| GET | `/conversations/history?from=YYYY-MM-DD&to=YYYY-MM-DD[&cursor=][&limit=]` | conversations:export | Real time: ≤ 7 days, `from` ≥ today − 18, else 422 `range_requires_export`. Page while `has_more` |
+| POST | `/conversation-exports` | conversations:export | Body `{"from","to"}` (≤ 92 days) → 202 `{"export_id","status":"queued"}`. One running export per account, 10 created per day |
+| GET | `/conversation-exports/{id}` | conversations:export | `status` queued/running/done/failed; when done, a fresh 1 h `download_url` on every call |
+| GET | `/conversation-exports` | conversations:export | Exports of the last 7 days, without `download_url` |
+
+Days are UTC, inclusive. All four need an active plan.
