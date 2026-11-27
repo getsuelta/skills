@@ -4,6 +4,10 @@ Base URL: `https://api.getsuelta.com`, fixed (use `SUELTA_API_URL` instead
 only if that variable is set). All routes below are under `/api/me`.
 Content type: `application/json` both ways.
 
+The same routes exist for every account the user administers under
+`/api/accounts/{user_id}` — `scripts/api.mjs --account <user_id|email>`
+rewrites the path for you (see "Whose account is this?" in SKILL.md).
+
 Auth: bearer API key, sent for you by `scripts/api.mjs`, which reads the
 per-machine credential stored by `scripts/login.mjs` — see the credential
 rule in SKILL.md. Never build the header by hand, never resolve or print the
@@ -22,11 +26,20 @@ is suspended for payment (see `GET /access`). `paid_until` is set only for
 pausado: tu plan venció el DD/MM/AAAA. Escríbenos por WhatsApp para
 renovarlo." and `contact_url` carries a renewal text.
 
-An API key is valid over `/api/me/*` only. `full_access` is a wildcard over
-the scope catalog; it never grants key management, WhatsApp channel
+An API key is valid over `/api/me/*` and, with scope `accounts:act`
+(included in `full_access`), over `/api/accounts/{user_id}/*` for the
+accounts its owner administers. `full_access` is a wildcard over the scope
+catalog; it never grants key management, WhatsApp channel
 connect/disconnect, `tools/http-test`, or any `/api/dev|admin` route.
 
 ## Bootstrap
+
+### GET /api/accounts — scope: accounts:act (absolute path, not under /api/me)
+
+The accounts the logged-in user administers:
+`{"email":"<the user's own>","accounts":[{"user_id","email","name","plan","added_at"}]}`.
+`accounts` is `[]` for someone who administers nothing. Never lists the
+user's own account. Pass a `user_id` (or `email`) from here to `--account`.
 
 ### GET /profile — scope: none
 

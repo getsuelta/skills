@@ -6,6 +6,15 @@
 //   node api.mjs PUT  /flows/abc/draft --data @payload.json
 //   echo '{...}' | node api.mjs POST /flows/abc/test-chat --data -
 //
+// Working on a client's account (the logged-in user administers it):
+//
+//   node api.mjs GET /api/accounts                       # which accounts
+//   node api.mjs GET /flows --account <user_id|email>    # act on one
+//
+// With --account (or SUELTA_ACCOUNT) every relative path is served for that
+// account instead of the user's own; an email is resolved through
+// /api/accounts first. The credential is always the user's own key.
+//
 // Paths are relative to /api/me unless they start with /api. Prints the
 // response body to stdout (pretty JSON when possible) and "HTTP <status>" to
 // stderr. Exit code: 0 for 2xx, 1 for any other status or a usage/network
@@ -13,7 +22,7 @@
 // with POST/PUT/PATCH/DELETE. The key itself is never printed.
 
 import { promises as fs } from "node:fs";
-import { apiUrl, resolveApiKey } from "./lib.mjs";
+import { apiUrl, clean, resolveApiKey } from "./lib.mjs";
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const argv = process.argv.slice(2);
@@ -21,9 +30,19 @@ const method = (argv[0] || "").toUpperCase();
 const path = argv[1];
 
 if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) || !path || path.startsWith("-")) {
-  usage("usage: node api.mjs <GET|POST|PUT|PATCH|DELETE> <path> [--data <json>|@file|-]");
+  usage("usage: node api.mjs <GET|POST|PUT|PATCH|DELETE> <path> [--data <json>|@file|-] [--account <user_id|email>]");
 }
 if (argv.indexOf("--data") !== argv.lastIndexOf("--data")) usage("--data given more than once");
+if (argv.indexOf("--account") !== argv.lastIndexOf("--account")) usage("--account given more than once");
+
+// The flag wins over the environment; an explicit empty flag is an error
+// rather than a silent fall back to the user's own account.
+let account = (process.env.SUELTA_ACCOUNT || "").trim();
+const ai = argv.indexOf("--account");
+if (ai !== -1) {
+  account = (argv[ai + 1] || "").trim();
+  if (!account || account.startsWith("--")) usage("--account needs a value: a user_id or the account's email (see GET /api/accounts)");
+}
 
 let data;
 const di = argv.indexOf("--data");
@@ -50,16 +69,20 @@ if (!cred) {
   process.exit(2);
 }
 
-const url = apiUrl() + (path.startsWith("/api/") ? path : "/api/me" + (path.startsWith("/") ? path : "/" + path));
+const headers = { Authorization: `Bearer ${cred.key}`, Accept: "application/json" };
+const relative = !path.startsWith("/api/");
+let base = "/api/me";
+if (account && relative) {
+  const accountId = account.includes("@") ? await resolveAccountByEmail(account) : account;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) usage(`--account: "${clean(account, 80)}" is not a user_id or an email`);
+  base = `/api/accounts/${accountId}`;
+}
+const url = apiUrl() + (relative ? base + (path.startsWith("/") ? path : "/" + path) : path);
 let res;
 try {
   res = await fetch(url, {
     method,
-    headers: {
-      Authorization: `Bearer ${cred.key}`,
-      Accept: "application/json",
-      ...(data !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
+    headers: { ...headers, ...(data !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: data,
   });
 } catch (e) {
@@ -74,6 +97,37 @@ try { printed = JSON.stringify(JSON.parse(raw), null, 2) + "\n"; }
 catch { printed = raw + (raw.endsWith("\n") ? "" : "\n"); }
 await writeOut(printed);
 process.exit(res.ok ? 0 : 1);
+
+// An email names an account only among the ones this user administers, so the
+// lookup is the list itself. Exits with the choices when it does not match:
+// guessing here would run the command on the wrong business.
+async function resolveAccountByEmail(email) {
+  let list;
+  try {
+    const r = await fetch(`${apiUrl()}/api/accounts`, { headers });
+    if (r.status === 401) {
+      process.stderr.write("HTTP 401\n");
+      await writeOut(JSON.stringify({ error: "unauthorized", fix: "run: node scripts/login.mjs --force" }) + "\n");
+      process.exit(1);
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    list = (await r.json())?.accounts ?? [];
+  } catch (e) {
+    process.stderr.write(`could not list the accounts you administer: ${e.message}\n`);
+    process.exit(1);
+  }
+  const wanted = email.toLowerCase();
+  const matches = list.filter((a) => String(a.email || "").toLowerCase() === wanted);
+  if (matches.length === 1) return String(matches[0].user_id);
+  await writeOut(JSON.stringify({
+    error: matches.length ? "ambiguous_account" : "not_account_admin",
+    message: matches.length
+      ? "More than one account has that email; pass its user_id instead."
+      : "You do not administer an account with that email.",
+    accounts: list.map((a) => ({ user_id: a.user_id, email: a.email, name: a.name })),
+  }, null, 2) + "\n");
+  process.exit(1);
+}
 
 function writeOut(s) {
   return new Promise((resolve) => process.stdout.write(s, () => resolve()));

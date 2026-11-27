@@ -105,6 +105,58 @@ skill does. Only a manually restricted key (Suelta staff using the
 | `settings:read` | WhatsApp status, integrations status, OpenAI-key presence (masked) |
 | `messages:send` | outbound template sends — **spends money** |
 
+### Whose account is this? (administrators)
+
+One person can work on more than their own business: an owner (or Suelta)
+can make them **administrator** of other accounts. An administrator does on
+a client's account everything the owner can do through this skill — flows,
+drafts, tools, test-chat, publish, canary, audience, A/B experiments,
+triggers, contacts, settings, outbound sends — with their **own** login.
+There is no second credential and nothing to ask the client for.
+
+Right after the login check, and before the preflight, find out:
+
+```bash
+node "$SKILL/scripts/api.mjs" GET /api/accounts
+```
+
+```json
+{ "email": "ana@agencia.co",
+  "accounts": [ { "user_id": "c0ffee…", "email": "duena@tienda.co", "name": "Tienda Luna", "plan": "managed" } ] }
+```
+
+- `accounts` empty → the user only has their own account. Carry on; never
+  mention accounts or pass `--account`.
+- `accounts` not empty → the request may be about a client. If the user did
+  not say which business this is for, **ask before doing anything**, listing
+  their own account and each administered one by `name` (or `email`). Do not
+  guess from context: a change on the wrong account reaches a real
+  business's customers.
+
+Then add `--account` to **every** call of the session for that business,
+with the `user_id` (or the account's email, which the script resolves):
+
+```bash
+node "$SKILL/scripts/api.mjs" GET /whatsapp/status --account c0ffee…
+node "$SKILL/scripts/api.mjs" PUT /flows/{id}/draft --data @draft.json --account duena@tienda.co
+```
+
+Without `--account` a call is about the user's OWN account, always. State
+which account you are on when you report what you did ("En la cuenta de
+Tienda Luna: publiqué…"), and run the preflight (Step 0) for that account:
+its WhatsApp line, its plan and its integrations are what matter, not the
+administrator's.
+
+What an administrator cannot do, by design (403 `owner_only`): add or
+remove administrators, create or revoke the account's API keys, connect or
+disconnect its WhatsApp line, pick its plan. Those stay with the owner in
+the web app. If a call answers 403 `not_account_admin`, the owner removed
+the access (or the id is wrong): re-run `GET /api/accounts`, tell the user,
+and do not retry.
+
+The owner manages administrators in the web app at **Configuración →
+Administradores**; there is no API for it from this skill.
+
 ## Mental model (read this before acting)
 
 - A flow has an **active version** (serves real WhatsApp traffic) and at most
