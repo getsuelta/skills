@@ -5,6 +5,7 @@
 //   node api.mjs POST /flows --data '{"name":"..."}'
 //   node api.mjs PUT  /flows/abc/draft --data @payload.json
 //   echo '{...}' | node api.mjs POST /flows/abc/test-chat --data -
+//   node api.mjs POST /tools/voice-upload --file nota.ogg   # file upload
 //
 // Working on a client's account (the logged-in user administers it):
 //
@@ -19,19 +20,30 @@
 // response body to stdout (pretty JSON when possible) and "HTTP <status>" to
 // stderr. Exit code: 0 for 2xx, 1 for any other status or a usage/network
 // error, 2 when there is no credential (run login.mjs). --data is only valid
-// with POST/PUT/PATCH/DELETE. The key itself is never printed.
+// with POST/PUT/PATCH/DELETE. --file uploads one local file as a form part
+// named "file" (POST only, at most 5 MB, never together with --data). The key
+// itself is never printed.
 
 import { promises as fs } from "node:fs";
+import { basename, extname } from "node:path";
 import { apiUrl, clean, resolveApiKey } from "./lib.mjs";
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+// Only a hint for the form part: Suelta decides the type from the content.
+const FILE_TYPES = {
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+  ".pdf": "application/pdf", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".webm": "audio/webm",
+  ".csv": "text/csv",
+};
 const argv = process.argv.slice(2);
 const method = (argv[0] || "").toUpperCase();
 const path = argv[1];
 
 if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) || !path || path.startsWith("-")) {
-  usage("usage: node api.mjs <GET|POST|PUT|PATCH|DELETE> <path> [--data <json>|@file|-] [--account <user_id|email>]");
+  usage("usage: node api.mjs <GET|POST|PUT|PATCH|DELETE> <path> [--data <json>|@file|-] [--file <path>] [--account <user_id|email>]");
 }
+if (argv.indexOf("--file") !== argv.lastIndexOf("--file")) usage("--file given more than once");
 if (argv.indexOf("--data") !== argv.lastIndexOf("--data")) usage("--data given more than once");
 if (argv.indexOf("--account") !== argv.lastIndexOf("--account")) usage("--account given more than once");
 
@@ -63,6 +75,23 @@ if (di !== -1) {
   try { JSON.parse(data); } catch { usage("--data is not valid JSON"); }
 }
 
+let form;
+const fi = argv.indexOf("--file");
+if (fi !== -1) {
+  if (method !== "POST") usage("--file can only be used with POST");
+  if (di !== -1) usage("--file and --data cannot be used together");
+  const fp = argv[fi + 1];
+  if (!fp || fp.startsWith("--")) usage("--file needs a path");
+  let bytes;
+  try { bytes = await fs.readFile(fp); }
+  catch (e) { usage(`cannot read ${fp}: ${e.message}`); }
+  if (bytes.length === 0) usage(`${fp} is empty`);
+  if (bytes.length > MAX_FILE_BYTES) usage("--file is larger than 5 MB");
+  const type = FILE_TYPES[extname(fp).toLowerCase()] || "application/octet-stream";
+  form = new FormData();
+  form.append("file", new Blob([bytes], { type }), basename(fp));
+}
+
 const cred = await resolveApiKey();
 if (!cred) {
   await writeOut(JSON.stringify({ error: "not_logged_in", fix: "run: node scripts/login.mjs" }) + "\n");
@@ -83,7 +112,7 @@ try {
   res = await fetch(url, {
     method,
     headers: { ...headers, ...(data !== undefined ? { "Content-Type": "application/json" } : {}) },
-    body: data,
+    body: form ?? data,
   });
 } catch (e) {
   process.stderr.write(`network error calling ${url}: ${e.message}\n`);

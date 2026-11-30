@@ -16,7 +16,7 @@ the gcal integration is connected.
   "parameters": [                        // max 20; what the LLM fills in per call
     {"name":"date","type":"string","description":"Fecha YYYY-MM-DD","required":true}
   ],
-  "transform": {"expression":"response.slots"},   // optional expr-lang post-processing
+  "transform": {"expression":"response.slots"},   // optional post-processing expression
   "groundable": false,                  // see Grounding below
   "force_grounding": false
 }
@@ -29,7 +29,37 @@ Parameter `type`: `string` | `number` | `boolean` | `object` (needs
 Each type has exactly one config block (listed below). `id` is
 server-assigned; omit it on create.
 
-## The 11 types
+## Every tool type
+
+`GET /tool-types` is the web editor's catalog. Three types are accepted by
+the API but never listed there (marked "API only"): create them directly on
+the draft.
+
+| Type | What it does | Where it is documented |
+|---|---|---|
+| `http_request` | Call an external API | below + [tools-advanced.md](tools-advanced.md) |
+| `static_json` | Fixed data | below |
+| `mute` | Silence the assistant in this conversation | below |
+| `handoff_message` | Escalate to a human with a fixed message | below |
+| `check_business_hours` | Open or closed right now | below |
+| `end_enrollment` | Release an outbound-enrolled contact | below |
+| `gcal_availability`, `gcal_create_event`, `gcal_find_event`, `gcal_update_event` | Appointments on Google Calendar (listed only when it is connected) | below + [tools-advanced.md](tools-advanced.md) |
+| `send_image` | Send a stored image | below + [media.md](media.md) |
+| `send_image_url` | Send an image picked by URL (e.g. a product photo an API returned) | [media.md](media.md) |
+| `send_voice_note` | Send a pre-recorded voice note | [media.md](media.md) |
+| `send_video` (API only) | Send a stored video | [media.md](media.md) |
+| `reply_buttons` | Reply with up to 3 tappable buttons | [media.md](media.md), [prompt-architecture.md](prompt-architecture.md) |
+| `request_contact_info` | Ask a contact without a visible number to share it | [media.md](media.md) |
+| `upload_media` | Send the contact's last file to an upload address | [media.md](media.md) |
+| `upload_document` (API only) | File the contact's last file in an external system | [media.md](media.md) |
+| `collection_match` (API only) | Resolve what the contact asks against a catalog or list | [tools-advanced.md](tools-advanced.md) |
+
+Two tool-level fields work on any type and have no editor UI:
+`requires_agent_text` (the tool only runs after the assistant already said a
+given text — [prompt-architecture.md](prompt-architecture.md)) and
+`record_args` (keep the arguments of successful calls in `/agent-events`).
+
+## The basic types
 
 ### http_request — call an external API
 
@@ -38,13 +68,17 @@ server-assigned; omit it on create.
   "url": "https://api.example.com/orders/{order_id}",
   "method": "GET",
   "headers": {"Accept": "application/json"},
-  "body_template": "{\"id\": \"{order_id}\"}",
+  "body_template": "{\"id\": \"{{order_id}}\"}",
   "param_location": {"order_id": "path"}
 }
 ```
 
-Methods: GET/POST/PUT/PATCH/DELETE. `param_location` maps each parameter name
-to `path` | `query` | `body`. Canonical example with parameters and a
+Methods: GET/POST/PUT/PATCH/DELETE. `param_location` maps a parameter name
+to `path` | `query` | `header` (`"body"` is rejected with 400). A parameter
+reaches the body by being referenced in `body_template` as `{{name}}` —
+double braces in the body, single braces `{name}` in the URL — and needs no
+`param_location` entry. System variables, `args_transform`, `media_source`
+and `record_args`: [tools-advanced.md](tools-advanced.md). Canonical example with parameters and a
 transform: [assets/tool-http-request.json](../assets/tool-http-request.json).
 Note: in test-chat this fires the REAL request.
 
@@ -81,7 +115,9 @@ Range 1–1440. Use when a human takes over ("un asesor te escribe ya").
 ```
 
 `caption_mode`: `fixed` | `llm`. Asset must be uploaded first via
-`POST /tools/image-upload`. In test-chat you get a presigned preview URL; no
+`POST /tools/image-upload` (a file upload: `api.mjs ... --file foto.jpg`).
+Optional `"dedupe": true` stops the same image reaching the same
+conversation twice in 24 hours. Full contract: [media.md](media.md). In test-chat you get a temporary preview link; no
 real WhatsApp send.
 
 ### gcal_availability — compute free appointment slots
@@ -98,8 +134,9 @@ real WhatsApp send.
 ```
 
 `duration_minutes` 1–1440 required (LLM may override per call);
-`buffer_before_minutes` 0–120 optional; `business_hours` requires at least one
-day — absent days produce no slots. Days: `mon|tue|wed|thu|fri|sat|sun`; a day
+`buffer_before_minutes` 0–120 optional; in `business_hours`, absent days
+produce no slots. Optional `calendar_ids` (max 10) limits which calendars
+count as busy — see [tools-advanced.md](tools-advanced.md). Days: `mon|tue|wed|thu|fri|sat|sun`; a day
 can hold multiple ranges (split shifts). Slots are computed server-side —
 this is why availability answers don't hallucinate.
 

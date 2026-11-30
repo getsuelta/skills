@@ -22,7 +22,7 @@ Scope: `messages:send`. Requires an active plan. Synchronous.
 | Field | Required | Notes |
 |---|---|---|
 | `to` | yes | E.164 with `+`. Spaces/dashes/parens tolerated. |
-| `template_name` | yes | `^[a-z0-9_]{1,512}$`. Must be an APPROVED template on the tenant's WABA. Template CRUD is not exposed to keys — ask the user which templates exist. |
+| `template_name` | yes | `^[a-z0-9_]{1,512}$`. Must be an APPROVED template on the tenant's WABA. List them with `GET /message-templates` (read-only; creating or editing a template is done with Suelta's team). |
 | `language` | no | Meta code (e.g. `es`). Falls back to the stored template's language. |
 | `parameters` | no | Positional: index 0 fills `{{1}}`. Max 30; none may be empty, contain newlines/tabs, 5+ consecutive spaces, or exceed 1024 chars. Count must match the template. |
 | `flow_id` | no | Enroll the recipient onto this flow after the send. |
@@ -48,10 +48,12 @@ delivered.
 - One enrollment per (tenant, phone) — enrolling again replaces the previous
   one, including onto a different flow.
 - While enrolled, the contact's replies are PINNED to that flow: it bypasses
-  the router, operating hours, and canary. The window closes hard at
+  operating hours, canary and the default-flow choice. The window closes hard at
   `listen_hours` (mid-conversation too).
-- There is no list/cancel-enrollment endpoint. An enrollment ends by expiring,
-  by being replaced, or by the flow itself calling its `end_enrollment` tool
+- `GET /enrollments?phone=` reads one number's enrollment and
+  `DELETE /enrollments/{phone}` cancels it (there is no "list all"). An
+  enrollment also ends by expiring, by being replaced, or by the flow itself
+  calling its `end_enrollment` tool
   (give outbound flows one, so the model can close the loop gracefully —
   "listo, ¡nos vemos el martes!").
 
@@ -65,3 +67,10 @@ delivered.
 3. For each recipient the user approves:
    `POST /messages/template` with `flow_id` + `listen_hours`.
 4. Watch replies via `GET /agent-events?flow_id=...`.
+
+## More on outbound
+
+`meta_data` (your own correlation ids, readable by the flow's tools and
+prompt), `button_payloads`, `header_document`, the 1-hour same-template
+cooldown, free-text and media sends, and the enrollment routes are in
+[outbound-and-automation.md](outbound-and-automation.md).

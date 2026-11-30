@@ -1,6 +1,6 @@
 ---
 name: build-suelta-flow
-description: "Create, configure, test, and publish WhatsApp AI assistants (flows) on Suelta using the tenant's M2M API key. Covers the full lifecycle: preflight checks (WhatsApp line connected, Google Calendar linked for appointment flows), flow creation, draft editing, tool configuration, sandbox test-chat conversations, publishing, gradual rollout (canary percent/allowlist), audience targeting, and outbound template sends with flow enrollment. Use when the user asks to build or modify a Suelta WhatsApp assistant/bot/flow, change its instructions or tools, test it in a sandbox, publish it, roll it out gradually, revert a version, download or analyze the account's WhatsApp conversations (history by date range or a ZIP export), or diagnose a Suelta API error."
+description: "Create, configure, test, and publish WhatsApp AI assistants (flows) on Suelta using the tenant's M2M API key. Covers the full lifecycle (preflight, flow creation, draft editing, tools, sandbox test-chat, publish, revert, canary, audience) and every capability a flow can have: prompts split into routed service scripts with intent routing and context on demand, deterministic button replies, sending images, videos and pre-recorded voice notes, reading the images and documents a customer sends, catalog matching, appointments on Google Calendar, follow-ups to silent contacts, appointment reminders, A/B experiments between flows, emoji-reaction triggers, paid-ad leads, contacts, account settings, outbound template/text/media sends with flow enrollment, and the read API (messages, delivery statuses, metrics, usage, events). Use when the user asks to build or modify a Suelta WhatsApp assistant/bot/flow, change its instructions or tools, make it send a voice note, image or video, make it understand photos, split a long prompt, run an A/B test, test it in a sandbox, publish it, roll it out gradually, revert a version, download or analyze the account's WhatsApp conversations, or diagnose a Suelta API error."
 ---
 
 # Build a Suelta WhatsApp assistant (flow)
@@ -18,6 +18,13 @@ hand-built `Authorization` header:
 node "$SKILL/scripts/api.mjs" GET  /profile
 node "$SKILL/scripts/api.mjs" POST /flows --data @payload.json
 node "$SKILL/scripts/api.mjs" POST /flows/{id}/test-chat --data @turn.json
+```
+
+File uploads (an image, a voice note, a test attachment) go through the same
+script with `--file <path>` instead of `--data` (POST only, at most 5 MB):
+
+```bash
+node "$SKILL/scripts/api.mjs" POST /tools/voice-upload --file nota.ogg
 ```
 
 Always send request bodies from a file (`--data @file.json`, written to a
@@ -103,7 +110,14 @@ skill does. Only a manually restricted key (Suelta staff using the
 | `flows:write` | create flows, edit drafts/tools, test-chat |
 | `flows:publish` | publish, revert, enable, canary, audience |
 | `settings:read` | WhatsApp status, integrations status, OpenAI-key presence (masked) |
-| `messages:send` | outbound template sends — **spends money** |
+| `settings:write` | account settings (business hours, reply delay, owner mute, reminders) |
+| `contacts:read` / `contacts:write` | the contact list; phone numbers in events and feeds |
+| `events:read` | agent events, one conversation, message and delivery feeds |
+| `metrics:read` | metrics and model usage |
+| `conversations:export` | conversation history and exports |
+| `conversations:forward` | hand a conversation to another system |
+| `referrals:read` | alliances and referrals between businesses |
+| `messages:send` | outbound template, text and media sends — **spends money** |
 
 ### Whose account is this? (administrators)
 
@@ -163,7 +177,13 @@ Administradores**; there is no API for it from this skill.
   one **draft**. Editing NEVER touches the active version: you edit the draft,
   then `publish` promotes it atomically. There is no `PUT /flows/{id}`.
 - **Versioned fields** (go through draft → publish): `name`, `description`,
-  `instructions`, `model`, `min_confidence`, `operating_hours`, `tools`.
+  `instructions`, `model`, `min_confidence`, `operating_hours`, `tools`, plus
+  the optional blocks `reasoning_effort`, `instruction_blocks`, `turn_hooks`,
+  `agent_resilience`, `on_tap`, `media_understanding` and `follow_up`.
+- On `PUT /flows/{id}/draft` the seven basic fields are replaced as a whole.
+  The optional blocks behave differently: **a key you leave out keeps its
+  stored value, an explicit `null` removes it**. So a plain edit of the
+  instructions never wipes a routed prompt or a follow-up by accident.
 - **Live fields** (own PATCH endpoints, take effect immediately, never in a
   draft): `enabled` (toggle), `canary_config`, `audience`.
 - A new flow is born `enabled:false` (the API forces it, whatever you send).
@@ -213,12 +233,56 @@ Administradores**; there is no API for it from this skill.
      OpenAI key), but don't offer to publish. Suelta reactivates the account
      when the user pays; it takes effect within a minute.
 
+## What a flow can do — and where it is documented
+
+Read the reference for the capability BEFORE writing its JSON; each one
+carries exact fields, limits and a valid example. Do not improvise a field
+name from this table.
+
+| The user wants… | Capability | Read |
+|---|---|---|
+| A long prompt split by service, loading only what the turn needs; route by intent; fetch customer data before answering; write results to their system after | `instruction_blocks`, `turn_hooks` (`route`, context steps, `post_turn`), `agent_resilience` | [references/prompt-architecture.md](references/prompt-architecture.md), [assets/flow-routed-blocks.json](assets/flow-routed-blocks.json) |
+| Buttons the customer taps, and fixed (non-AI) reactions to a tap | `reply_buttons` tool, `on_tap` | [references/prompt-architecture.md](references/prompt-architecture.md), [references/media.md](references/media.md) |
+| Send an image, a product photo, a video or a **pre-recorded voice note** | `send_image`, `send_image_url`, `send_video`, `send_voice_note` | [references/media.md](references/media.md), [assets/tool-send-voice-note.json](assets/tool-send-voice-note.json) |
+| **Understand the photos and documents the customer sends** (a prescription, a vaccination card, a receipt) and act on them | `media_understanding`, `upload_media`, `upload_document` | [references/media.md](references/media.md), [assets/flow-media-understanding.json](assets/flow-media-understanding.json) |
+| Find what the customer asks for in a catalog or list | `collection_match` | [references/tools-advanced.md](references/tools-advanced.md), [assets/tool-collection-match.json](assets/tool-collection-match.json) |
+| Call their own systems; pass the customer's phone or an order id without the model inventing it | `http_request` system variables, `args_transform`, `meta_data` | [references/tools-advanced.md](references/tools-advanced.md) |
+| Appointments | calendar tools, guards, `calendar_ids` | [references/tools.md](references/tools.md), [references/tools-advanced.md](references/tools-advanced.md) |
+| Write again to a customer who went silent | `follow_up` | [references/outbound-and-automation.md](references/outbound-and-automation.md), [assets/flow-follow-up.json](assets/flow-follow-up.json) |
+| Appointment reminders | `/reminder-settings` | [references/outbound-and-automation.md](references/outbound-and-automation.md) |
+| Start conversations: templates, free text, files; correlate replies with their own ids | `/messages/template`, `/messages/text`, `/messages/media`, enrollment | [references/outbound-enrollment.md](references/outbound-enrollment.md), [references/outbound-and-automation.md](references/outbound-and-automation.md) |
+| **A/B test** two versions of an assistant | `/experiment` | [references/traffic-and-experiments.md](references/traffic-and-experiments.md), [assets/experiment-ab.json](assets/experiment-ab.json) |
+| Decide who each flow serves: saved or new contacts, paid-ad leads, a percentage, a default flow | `audience` / `audiences`, canary, `/router-settings` | [references/traffic-and-experiments.md](references/traffic-and-experiments.md) |
+| Let the owner hand a chat to a flow by reacting with an emoji | `/triggers` | [references/traffic-and-experiments.md](references/traffic-and-experiments.md) |
+| Live with a human who also answers from the phone: reply delay, mute when the owner writes, business hours | account settings | [references/traffic-and-experiments.md](references/traffic-and-experiments.md) |
+| Integrate another system: poll messages, delivery statuses, metrics, usage; forward a chat to a human desk | read API, `/forwards` | [references/outbound-and-automation.md](references/outbound-and-automation.md) |
+
+### What needs Suelta's team
+
+Routed scripts, hooks and follow-ups work on any account as soon as the
+published flow carries them — nothing to request. These few things are not
+reachable from this skill; send the user to Suelta support (the
+`contact_url` from `GET /access`):
+
+- Instant reaction to button taps (skipping the reply delay).
+- Creating or editing a message template, and reminder-compatible templates.
+- Alliances between two businesses.
+
+Because they need no approval, treat `turn_hooks` and `follow_up` with the
+same care as a publish: hooks call the business's systems on every turn, and
+follow-ups write to customers on their own. Explain what will happen and get
+the user's confirmation before publishing a version that enables either.
+
+There is no intent router BETWEEN flows: with several flows enabled, the
+account's default flow (or the first eligible one) answers. To route by
+intent, use ONE flow with routed scripts.
+
 ## Golden path A — create a new flow
 
 1. **Pick a model.** OpenAI only — accepted prefixes: `gpt-`, `o1-`, `o3-`,
    `o4-`. Default to `gpt-5.6-luna` unless the user says otherwise. Never
-   set a `gemini-*` model: self-service tenants have no Gemini key, and the
-   flow would go live silent.
+   set a model id from another provider: the account only holds an OpenAI
+   key, and the flow would go live silent.
 2. **Create**: `POST /api/me/flows` with the full flow JSON — start from
    [assets/flow-appointments-gcal.json](assets/flow-appointments-gcal.json)
    (appointments) or [assets/flow-faq.json](assets/flow-faq.json) (FAQ/support)
@@ -271,9 +335,16 @@ Administradores**; there is no API for it from this skill.
 
 → `{"response":"...", "return_direct":false, "media":[...]}`. `messages` is
 the prior conversation (you maintain it turn to turn); `contact_phone` is
-required (any valid E.164 test number).
+required (any valid E.164 test number) unless you pass `contact_bsuid` to
+simulate a contact whose number is hidden. The response also lists
+`tools_called` and `tool_errors`: check there that a tool really fired —
+never trust the reply text alone. Optional inputs: `meta_data`,
+`ad_referral`, `button_id`, and `attachment` (a file uploaded first with
+`POST /flows/{id}/test-chat/attachments --file …`); see the reference of the
+capability you are testing.
 
-- Nothing is persisted and NO real WhatsApp message is sent — but
+- Nothing is persisted and NO real WhatsApp message is sent (images, videos
+  and voice notes come back as preview links in `media[]`) — but
   `http_request` tools DO fire real HTTP calls and `gcal_create_event` DOES
   create real calendar events. Warn the user and clean up test events.
 - Run at least 3–4 realistic turns (greeting, core task, an edge case like an
@@ -326,9 +397,19 @@ For one conversation whose id you already have (from `/agent-events`),
 - **Before `publish`, `toggle`, `revert`, or changing `canary`/`audience`**:
   these retarget real production WhatsApp traffic. Summarize what will change
   and get explicit confirmation.
-- **Before `POST /messages/template`**: every send spends the tenant's
-  billable Meta quota. Never send without the user naming the recipient and
-  template.
+- **Before `PUT`/`DELETE /experiment`, any `/triggers` write, and
+  `PATCH /router-settings`**: they also retarget real traffic.
+- **Before changing account settings** (business hours, reply delay, owner
+  mute, auto-reply texts, reminders) and before any `/contacts` write:
+  they change how every conversation of the business is handled. Never
+  import a customer list without reading the import warning in
+  [references/traffic-and-experiments.md](references/traffic-and-experiments.md).
+- **Before `POST /messages/template`, `/messages/text` or
+  `/messages/media`**: a real message reaches a real person, and templates
+  spend the tenant's billable Meta quota. Never send without the user naming
+  the recipient and the content.
+- **Before uploading a file** (`--file`, `video-upload`): confirm which
+  file; uploads use the account's WhatsApp media quota.
 - **Before `DELETE /flows/{id}`**: cascade-deletes the flow, its draft, and
   all version history, even if live. No undo.
 - **Before downloading conversations** (`/conversations/history`,
@@ -377,6 +458,16 @@ order and stop at the first hit:
    take the key through the conversation.
 5. Voice notes in AMR/AAC, or any audio that fails to transcribe, get no
    reply at all. Ask whether the silent messages were audios.
+6. The conversation is muted: the owner answered from the phone (see
+   `bo_mute_hours`), reacted with the mute emoji, or a `mute` / handoff tool
+   ran. Or the contact is blocked in `/contacts` — a CSV import blocks every
+   imported number.
+7. The WhatsApp Business app's own greeting or away message went out first
+   and counted as the owner speaking: register those texts in
+   `auto_reply_texts`.
+8. The account has an A/B experiment, a trigger enrollment or an outbound
+   enrollment that pins the contact to a different flow.
+   Points 6–8: [references/traffic-and-experiments.md](references/traffic-and-experiments.md).
 
 ## How to discover an ID you're missing
 
@@ -387,7 +478,11 @@ order and stop at the first hit:
 | calendar `id` for gcal tools | `GET /api/me/integrations/gcal/calendars` |
 | version `publishedAt` for revert | `GET /api/me/flows/{id}/versions` → `history[].published_at` |
 | available tool types + their config schema | `GET /api/me/tool-types` (gcal types only appear once gcal is connected) |
-| template names for outbound sends | ask the user — template CRUD is not exposed to keys |
+| template names for outbound sends | `GET /api/me/message-templates` (read-only; creating one is done with Suelta's team) |
+| stored file ids for image / voice / video tools | the upload response (`s3_key`, `meta_media_id`) — opaque values, copy them as they come |
+| instruction block and step names | in the flow/draft JSON (`instruction_blocks[].name`, `turn_hooks.pre_turn[].name`) |
+| the active experiment | `GET /api/me/experiment` (404 = none) |
+| a contact's enrollment or conversation id | `GET /api/me/enrollments?phone=`, `GET /api/me/conversations/lookup?phone=` |
 
 ## Don'ts
 
@@ -399,6 +494,15 @@ order and stop at the first hit:
   ([references/outbound-enrollment.md](references/outbound-enrollment.md)).
 - Don't send an empty `canary` body unless you mean "remove the canary and
   serve 100%".
+- Don't publish a version that turns on `follow_up` or `post_turn` writes
+  without the user's explicit confirmation: both act on their own afterwards.
+- Don't point a hook at a private or local address; only public addresses
+  are reached.
+- Don't put `"body"` in `param_location`; body values are `{{name}}` in
+  `body_template`.
+- Don't write a secret (an API token of the business) into a tool header,
+  a hook header or a forward: leave a placeholder and have the user fill it
+  in the web app or in the payload file themselves.
 - Don't retry a 401 with the same key. Don't guess scopes — read `missing_scope`.
 - Don't create gcal tools before the gcal integration is connected; validation
   may pass but the tools will fail at runtime.
@@ -408,18 +512,29 @@ order and stop at the first hit:
 ## Files in this skill
 
 ```
-SKILL.md                          — this file
-scripts/login.mjs                 — browser/device-code login; stores a per-machine key (0600). --status, --force, --logout
-scripts/api.mjs                   — the only way to call the API: node api.mjs <METHOD> <path> [--data json|@file|-]
-scripts/lib.mjs                   — shared helpers (base URL, credentials path)
-references/api-reference.md       — every route: method, path, scope, request/response shapes
-references/tools.md               — all 11 tool types with exact config schemas and gotchas
-references/flow-lifecycle.md      — drafts, versions, publish/revert/self-publish semantics, plan gates
-references/errors.md              — full error catalog, symptom → cause → fix
-references/outbound-enrollment.md — POST /messages/template + enrolling contacts onto a flow
-references/conversation-exports.md — conversations by date range: real-time history and the ZIP export
-assets/flow-appointments-gcal.json — canonical appointment-booking flow (4 gcal tools + handoff)
-assets/flow-faq.json               — canonical FAQ/support flow (static_json + handoff + mute)
-assets/tool-http-request.json      — canonical http_request tool with parameters and transform
-assets/canary-rollout.json         — canary payloads: percent, allowlist, and clear
+SKILL.md                               — this file
+scripts/login.mjs                      — browser/device-code login; stores a per-machine key (0600). --status, --force, --logout
+scripts/api.mjs                        — the only way to call the API: node api.mjs <METHOD> <path> [--data @file|-] [--file path] [--account id]
+scripts/lib.mjs                        — shared helpers (base URL, credentials path)
+references/api-reference.md            — route index: method, path, scope, request/response shapes
+references/flow-lifecycle.md           — drafts, versions, publish/revert/self-publish semantics, plan gates
+references/tools.md                    — every tool type (index) and the basic ones in full
+references/tools-advanced.md           — catalog matching, http_request variables and argument rewriting, calendar guards, extra flow fields
+references/prompt-architecture.md      — prompt split into routed scripts, intent routing, context on demand, post-turn writes, button taps
+references/media.md                    — sending images, video and voice notes; understanding the files a customer sends; test attachments
+references/traffic-and-experiments.md  — who gets which flow: A/B experiments, audiences, ad leads, triggers, contacts, account settings
+references/outbound-enrollment.md      — POST /messages/template + enrolling contacts onto a flow
+references/outbound-and-automation.md  — metadata, text/media sends, follow-ups, reminders, forwarding, the read API
+references/conversation-exports.md     — conversations by date range: real-time history and the ZIP export
+references/errors.md                   — error catalog, symptom → cause → fix
+assets/flow-appointments-gcal.json     — appointment-booking flow (4 calendar tools + handoff)
+assets/flow-faq.json                   — FAQ/support flow (static data + handoff + mute)
+assets/flow-routed-blocks.json         — core prompt + 3 service scripts + intent router + tools per script
+assets/flow-media-understanding.json   — flow that reads a photo the customer sends
+assets/flow-follow-up.json             — flow with a follow-up sequence
+assets/tool-http-request.json          — http_request tool with parameters and transform
+assets/tool-send-voice-note.json       — send_voice_note tool
+assets/tool-collection-match.json      — collection_match tool
+assets/canary-rollout.json             — canary payloads: percent, allowlist, and clear
+assets/experiment-ab.json              — A/B experiment payloads
 ```

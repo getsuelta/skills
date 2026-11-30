@@ -13,7 +13,7 @@ Spanish — Suelta serves LATAM businesses).
 | 403 `{"error":"forbidden","missing_scope":"flows:publish"}` | Key valid but lacks that scope — only possible with a manually restricted key set through the `SUELTA_API_KEY` override | Unset the override so the login credential is used, or have the owner mint a key with that scope in **Settings → Llaves de API** |
 | 403 `{"error":"forbidden"}` with NO `missing_scope` | Route requires the owner's web app session: `/api-keys/*`, `POST /whatsapp/connect`, `DELETE /whatsapp/disconnect`, `POST /tools/http-test` | Not automatable by design. Send the user to the web app |
 | 403 `{"error":"not_account_admin"}` (only with `--account`) | The logged-in user does not administer that account: wrong id, or the owner removed the access. Deliberately the same answer for an account that does not exist | Don't retry. Run `GET /api/accounts` to see what the user administers now and tell them; the owner re-adds them at **Configuración → Administradores** |
-| 403 `{"error":"owner_only"}` (only with `--account`) | The route is reserved to the account's owner even for an administrator: `/admins`, `/api-keys`, `/cli/auth/*`, WhatsApp connect/disconnect, plan selection, `tos/accept` | Not automatable by design. The owner does it in the web app |
+| 403 `{"error":"owner_only"}` (only with `--account`) | The route is reserved to the account's owner even for an administrator: managing administrators, `/api-keys`, `/cli/auth/*`, WhatsApp connect/disconnect, plan selection, `tos/accept` | Not automatable by design. The owner does it in the web app |
 | 403 `{"error":"forbidden","missing_scope":"accounts:act"}` (only with `--account`) | A manually restricted key (`SUELTA_API_KEY` override) without the scope that lets a key work on administered accounts | Unset the override so the login credential (`full_access`) is used |
 | `api.mjs` exit 1, `{"error":"not_account_admin","accounts":[…]}` printed by the script | `--account <email>` did not match any account the user administers; `accounts` lists the valid ones | Pick one from the list (ask the user if unsure) and pass its `user_id` |
 | 403 `{"error":"plan_required"}` | Plan gate (see flow-lifecycle.md): the tenant is still on the `onboarding` plan | Not automatable. The user finishes onboarding in the web app: connect WhatsApp (`/app`), then store their OpenAI key at `/app/onboarding`, which switches the plan to self-service. Then retry |
@@ -88,4 +88,21 @@ These bodies carry the code in `code` and a Spanish message in `error`.
 | Symptom | Cause | Fix |
 |---|---|---|
 | 500 `{"error":"internal"}` or Spanish `error al ...` | Server-side failure | Retry once; if it persists, report to the user with the exact route + body (minus the key) |
-| Timeouts | Server cold start or LLM latency (test-chat can take 10–30 s) | Use a generous client timeout (60 s) for test-chat |
+| Timeouts | Model latency (test-chat can take 10–30 s) | Use a generous client timeout (60 s) for test-chat |
+
+## Capabilities that are saved but seem not to run
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A flow with `turn_hooks` answers, but test-chat shows no `turn_hooks` key and `blocks.routed:false` | `turn_hooks.enabled` is `false`, or the draft under test does not carry the block | Set `enabled: true` on the draft and re-test |
+| A `pre_turn` step or a `post_turn` destination always fails with a transport error | Its URL points at a private or local address; hooks only reach public addresses | Use the system's public https address |
+| `follow_up` saved and published, nobody is written to | `follow_up.enabled` is `false`, it has no steps, the contact answered, the conversation is muted, or the account is suspended | Read `follow_up_decided` / `follow_up_failed` in `/agent-events` |
+| 400 `tool.param_location: invalid location "body"` | `body` is not a location | Reference the parameter as `{{name}}` in `body_template` |
+| 400 on save mentioning `media_understanding` and the model | The block needs a `gpt-5…` or `gpt-6…` model | Change `model` |
+| 400 `send_*_config.s3_key inválido` | The stored file belongs to another account | Upload it again on the account you are working on (`--account`) |
+| 409 on `PATCH /flows/{id}/audience` or `PUT /experiment` | The flow is a variant of the running experiment, or another experiment is active | Stop the experiment first (`DELETE /experiment`) after confirming with the user |
+| 429 `code:"cooldown_active"` on `/messages/template` | Same template to the same number within 1 hour | Wait; do not retry in a loop |
+| 503 `{"error":"disabled"}` on `PUT /forwards/{to}` | Forwarding is temporarily off on Suelta's side | Tell the user; ask Suelta support |
+| 403 `usage_not_available` on `GET /usage` | Only accounts that run on their own model key have a usage report | Nothing to do |
+
+More, per capability: the "Gotchas" section of each reference.

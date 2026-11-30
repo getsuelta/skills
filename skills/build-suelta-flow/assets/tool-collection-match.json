@@ -1,0 +1,33 @@
+{
+  "name": "buscar_en_catalogo",
+  "description": "Busca en el catálogo del vivero lo que pide el cliente. Úsala SIEMPRE antes de decir si un producto existe, cuánto cuesta o de recomendar uno. Envía una consulta por cada producto distinto que mencione, todas en la misma llamada.",
+  "type": "collection_match",
+  "return_direct": false,
+  "parameters": [
+    {
+      "name": "consultas",
+      "type": "array",
+      "description": "Una entrada por cada producto que pide el cliente, con sus propias palabras más el detalle que lo distingue (ej: \"suculenta para escritorio\", \"matera de barro 20 cm\").",
+      "required": true,
+      "items": {"type": "string"}
+    }
+  ],
+  "collection_match_config": {
+    "source": {
+      "url": "https://tienda.vivero-hoja-verde.example/api/products?per_page=100",
+      "headers": {"Accept": "application/json"},
+      "page_param": "page",
+      "max_pages": 20,
+      "items_expression": "map(response.products, {{id: string(#.id), text: #.name + \" \" + #.category, data: {nombre: #.name, precio: #.price, disponible: #.in_stock, enlace: #.url, imagen: #.image, leyenda: #.name + \" · $\" + string(#.price)}}})"
+    },
+    "refresh_minutes": 60,
+    "max_queries": 5,
+    "max_options": 3,
+    "related_items": 2,
+    "context": "Catálogo de un vivero: plantas de interior y exterior, materas, sustratos y herramientas de jardín."
+  },
+  "media_source": {
+    "url_path": "imagen",
+    "caption_path": "leyenda"
+  }
+}

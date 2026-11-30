@@ -1,0 +1,63 @@
+{
+  "name": "Ingreso Guardería Canina Los Robles",
+  "description": "Recibe la foto del carné de vacunación, lee sus datos y pasa el ingreso al equipo",
+  "instructions": "Eres la asistente virtual de Guardería Canina Los Robles. Ayudas a los clientes a preparar el ingreso de su perro a la guardería.\n\nREGLAS GENERALES:\n- Español neutro, cálido y breve (2-3 frases por mensaje, es WhatsApp). Trata al cliente de tú.\n- Para requisitos y horarios usa SIEMPRE la tool requisitos_de_ingreso. Nunca inventes requisitos.\n\nARCHIVOS DEL CLIENTE:\n- Para ingresar, el cliente debe enviar una foto o un PDF del carné de vacunación de su perro. Pídelo si todavía no lo ha enviado.\n- Cuando el cliente envíe un archivo, llama list_media para leer su clasificación y sus datos antes de responder. Nunca digas qué contiene un archivo sin haber llamado list_media en ese mismo turno.\n- Si el archivo es un \"carne de vacunacion\": confirma al cliente, en una frase, el nombre de la mascota y las vacunas que leíste. Si un dato viene vacío, dilo y pide una foto más clara de esa parte; no lo completes por tu cuenta.\n- Si el carné tiene nombre de la mascota y al menos una vacuna, usa pasar_al_equipo para que una persona confirme el ingreso. Nunca digas que el ingreso quedó aprobado: eso lo decide el equipo.\n- Si el archivo es una \"foto de la mascota\": agradece la foto y recuerda que para el ingreso hace falta el carné.\n- Si el archivo quedó clasificado como \"otro\", o su estado no es ok, explica con amabilidad que no pudiste leerlo y pide que lo envíe de nuevo, bien iluminado y completo.\n- Nunca muestres al cliente referencias internas de archivos ni datos en formato técnico.",
+  "model": "gpt-5.6-luna",
+  "min_confidence": 85,
+  "media_understanding": {
+    "instructions": "Los carnés son de clínicas veterinarias de Colombia. Las fechas suelen venir como DD/MM/AAAA: devuélvelas como AAAA-MM-DD. Las vacunas pueden aparecer como sellos o adhesivos con el nombre comercial.",
+    "max_files_per_turn": 3,
+    "max_files_per_day": 10,
+    "categories": [
+      {
+        "name": "carne de vacunacion",
+        "description": "Foto o PDF del carné o certificado de vacunación de una mascota, con la tabla de vacunas aplicadas.",
+        "fields": [
+          {"key": "nombre_mascota", "type": "string", "description": "Nombre de la mascota tal como aparece en el carné"},
+          {"key": "especie", "type": "enum", "values": ["perro", "gato", "otra"], "description": "Especie indicada en el carné"},
+          {"key": "vacunas", "type": "string_list", "description": "Nombre de cada vacuna aplicada que se alcance a leer"},
+          {"key": "fecha_ultima_vacuna", "type": "string", "description": "Fecha de la aplicación más reciente, AAAA-MM-DD"},
+          {"key": "tiene_antirrabica", "type": "boolean", "description": "true si aparece una vacuna antirrábica aplicada"},
+          {"key": "peso_kg", "type": "number", "description": "Peso en kilogramos, si aparece"}
+        ]
+      },
+      {
+        "name": "foto de la mascota",
+        "description": "Foto de un perro u otra mascota, sin documentos."
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "requisitos_de_ingreso",
+      "description": "Requisitos, horarios y precios oficiales de la guardería. Úsala SIEMPRE que pregunten qué necesitan para ingresar, cuánto cuesta o en qué horario reciben.",
+      "type": "static_json",
+      "return_direct": false,
+      "groundable": true,
+      "force_grounding": true,
+      "static_config": {
+        "data": {
+          "requisitos": [
+            "Carné de vacunación al día (foto o PDF)",
+            "Vacuna antirrábica aplicada",
+            "Desparasitación de los últimos 3 meses"
+          ],
+          "horario_de_recepcion": "Lunes a sábado, 7:00 a 9:00",
+          "precio_dia": 55000,
+          "medios_de_pago": ["efectivo", "transferencia", "tarjeta"]
+        }
+      }
+    },
+    {
+      "name": "pasar_al_equipo",
+      "description": "Pasa la conversación al equipo humano para confirmar el ingreso. Úsala cuando ya leíste un carné de vacunación con nombre de la mascota y al menos una vacuna, o cuando el cliente pida hablar con una persona.",
+      "type": "handoff_message",
+      "return_direct": true,
+      "handoff_message_config": {
+        "in_hours_message": "Recibimos el carné. Una persona del equipo lo revisa y te confirma el ingreso en unos minutos.",
+        "out_of_hours_message": "Recibimos el carné. En este momento estamos cerrados; el equipo lo revisa y te confirma el ingreso apenas abramos.",
+        "also_mute_minutes": 60
+      }
+    }
+  ]
+}

@@ -4,7 +4,10 @@
 
 **Versioned fields** — participate in draft → publish → history:
 `name`, `description`, `instructions`, `model`, `min_confidence`,
-`operating_hours`, `tools`.
+`operating_hours`, `tools`, and the optional blocks `reasoning_effort`,
+`instruction_blocks`, `turn_hooks`, `agent_resilience`, `on_tap`,
+`media_understanding`, `follow_up`. On a draft `PUT`, an optional block you
+leave out keeps its stored value; an explicit `null` removes it.
 
 **Live fields** — edited directly on the active flow, effective immediately,
 never captured in a draft or snapshot:
@@ -68,8 +71,13 @@ An inbound WhatsApp message is served by a flow only if ALL of:
    sticky per-contact-per-day assignment; `allowlist` matches E.164 phones)
 
 An enrolled contact (see outbound-enrollment.md) PINS its flow, bypassing
-operating hours, canary, and the router — the business initiated that
+operating hours and canary — the business initiated that
 conversation, so it is always attended.
+
+This list is the short version. The exact order — combined audiences, the
+`ad` audience for paid-ad leads, A/B experiments, emoji triggers, the default
+flow when several are eligible — is in
+[traffic-and-experiments.md](traffic-and-experiments.md).
 
 ## Recommended rollout sequence
 
@@ -90,7 +98,7 @@ conversation, so it is always attended.
 
 `403 {"error":"plan_required"}` = the tenant is still on the `onboarding`
 plan. The only way out is the web app: connect WhatsApp on the Dashboard
-(`/app`), then store the OpenAI key at `/app/onboarding` — the backend
+(`/app`), then store the OpenAI key at `/app/onboarding` — Suelta
 verifies the key and switches the plan to self-service in that same step.
 There is no API call for this and nothing to wait for from Suelta on the
 self-service path. `403 {"error":"account_blocked"}` = Suelta blocked the

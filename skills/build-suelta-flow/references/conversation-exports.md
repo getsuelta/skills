@@ -151,7 +151,7 @@ than reading every transcript.
 An index line:
 
 ```json
-{"conversation_id":"022ccf4bb33f9862","contact":{"id":"CO.…","phone":"+57…","name":"Ana"},"first_message_at":"2026-11-14T11:16:25-05:00","last_message_at":"2026-11-15T12:40:02-05:00","messages":29,"by_actor":{"agent":17,"business_owner":2,"contact":10},"media_included":2,"media_missing":1,"from_ad":true,"ad_headline":"Ruta WahWah","first_contact_message":"Buen día, quiero información de pasadía","last_actor":"agent","transcript":"transcripts/022ccf4bb33f9862.txt","json":"conversations/022ccf4bb33f9862.json"}
+{"conversation_id":"022ccf4bb33f9862","contact":{"id":"CO.…","phone":"+57…","name":"Ana"},"first_message_at":"2026-11-14T11:16:25-05:00","last_message_at":"2026-11-15T12:40:02-05:00","messages":29,"by_actor":{"agent":17,"business_owner":2,"contact":10},"media_included":2,"media_missing":1,"from_ad":true,"ad_headline":"Ruta Peluda","first_contact_message":"Buen día, quiero información de pasadía","last_actor":"agent","transcript":"transcripts/022ccf4bb33f9862.txt","json":"conversations/022ccf4bb33f9862.json"}
 ```
 
 A transcript:
@@ -164,8 +164,8 @@ Mensajes: 29 (cliente 10 · agente 17 · equipo 2)
 
 ── sábado 14 de noviembre de 2026 ──
 [11:16] Cliente: Buen día, quiero información de pasadía
-    ↳ vino de un anuncio: «Ruta WahWah» — …
-[11:16] Agente (WahWah v3): ¡Buen día! ¿Qué fecha tienes en mente?
+    ↳ vino de un anuncio: «Ruta Peluda» — …
+[11:16] Agente (Hotel Peludos v3): ¡Buen día! ¿Qué fecha tienes en mente?
 [12:16] Cliente: [imagen: media/022ccf4bb33f9862/wamid.HBg….jpg] mi perrita
 [12:17] Cliente: [nota de voz, transcrita] es para el sábado
 [12:30] Equipo: [documento sin archivo: archivo demasiado grande]

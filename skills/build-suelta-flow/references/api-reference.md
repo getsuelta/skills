@@ -2,7 +2,8 @@
 
 Base URL: `https://api.getsuelta.com`, fixed (use `SUELTA_API_URL` instead
 only if that variable is set). All routes below are under `/api/me`.
-Content type: `application/json` both ways.
+Content type: `application/json` both ways, except the file uploads
+(`--file`, a form part named `file`).
 
 The same routes exist for every account the user administers under
 `/api/accounts/{user_id}` — `scripts/api.mjs --account <user_id|email>`
@@ -30,7 +31,7 @@ An API key is valid over `/api/me/*` and, with scope `accounts:act`
 (included in `full_access`), over `/api/accounts/{user_id}/*` for the
 accounts its owner administers. `full_access` is a wildcard over the scope
 catalog; it never grants key management, WhatsApp channel
-connect/disconnect, `tools/http-test`, or any `/api/dev|admin` route.
+connect/disconnect, `tools/http-test`, or any surface reserved to Suelta's team.
 
 ## Bootstrap
 
@@ -136,7 +137,16 @@ The flow JSON object (fields you send on create; server assigns `id`,
     "days": ["mon","tue","wed","thu","fri"],
     "from": "08:00", "to": "18:00"
   },
-  "tools": [ /* see references/tools.md */ ]
+  "tools": [ /* see tools.md */ ],
+
+  // Optional blocks — each has its own reference; omit what you don't use.
+  "reasoning_effort": "low",             // none | low | medium | high — tools-advanced.md
+  "instruction_blocks": [ ],             // service scripts — prompt-architecture.md
+  "turn_hooks": { },                     // intent routing, context, post-turn — prompt-architecture.md
+  "agent_resilience": { },               // prompt-architecture.md
+  "on_tap": { },                         // fixed reactions to button taps — prompt-architecture.md
+  "media_understanding": { },            // read the customer's files — media.md
+  "follow_up": { }                       // re-engage a silent contact — outbound-and-automation.md
 }
 ```
 
@@ -151,12 +161,13 @@ Read-only response fields: `enabled`, `is_default`, `audience`,
 | GET | `/flows/{id}` | flows:read | Active version |
 | DELETE | `/flows/{id}` | flows:publish | Cascade: flow + draft + all versions. Works on live flows. Confirm first. |
 
-Plan gate: create/read-one/draft/tools/test-chat need an active plan OR
-(`onboarding` + WhatsApp connected). List is always allowed.
+Plan gate: every flow route except the list needs a plan past `onboarding`.
 
 ## Draft lifecycle
 
-Draft body = the versioned fields ONLY (whole-object upsert):
+Draft body = the versioned fields ONLY. The basic fields below are replaced
+as a whole; for the optional blocks listed above, a key left out keeps its
+stored value and an explicit `null` removes it:
 
 ```json
 {
@@ -192,16 +203,26 @@ Draft body = the versioned fields ONLY (whole-object upsert):
 ```
 
 `role` is `"contact"` (the customer) or `"agent"` (the assistant). `messages`
-may be `[]` for the first turn. `contact_phone` required (400 without it).
+may be `[]` for the first turn. One of `contact_phone` / `contact_bsuid` is
+required (400 without both).
+
+Optional request fields: `meta_data` (outbound metadata), `ad_referral`
+(simulate a paid-ad lead), `button_id` (simulate a button tap),
+`attachment` and `messages[].attachment` (a file from
+`POST /flows/{id}/test-chat/attachments`), `contact_username`. A previous
+message may also have role `"business_owner"`. Optional response fields:
+`tools_called`, `tool_errors`, `blocks`, `turn_hooks`, `on_tap`, `silent`,
+`skipped`; `media[].type` is `image`, `video` or `audio`. Each is described
+in the reference of its capability.
 
 ```json
 {"response":"¡Claro! ¿Para qué día...","return_direct":false,
- "media":[{"type":"image","url":"https://...presigned...","caption":"..."}]}
+ "media":[{"type":"image","url":"https://...temporary-link...","caption":"..."}]}
 ```
 
 Uses the draft if one exists, else the active config. Ephemeral: nothing
-persisted, no WhatsApp side-effects (image sends are previewed via 5-minute
-presigned URLs). CAUTION: `http_request` tools fire real HTTP calls and gcal
+persisted, no WhatsApp side-effects (image sends are previewed via links that
+expire in 5 minutes). CAUTION: `http_request` tools fire real HTTP calls and gcal
 tools touch the real calendar.
 
 ## Going live
@@ -210,16 +231,21 @@ tools touch the real calendar.
 |---|---|---|---|
 | PATCH | `/flows/{id}/toggle` | flows:publish + active plan | `{"enabled":true\|false}`. Enabling a never-published flow → 400; use publish. |
 | PATCH | `/flows/{id}/canary` | flows:publish + active plan | `{"mode":"percent","percent_quota":1-100}` or `{"mode":"allowlist","allowlist_phones":["+57..."]}`. Empty body clears (full traffic). Percent assignment is sticky per contact per day. |
-| PATCH | `/flows/{id}/audience` | flows:publish + active plan | `{"audience":"all"\|"saved"\|"not_saved"\|"enrolled"}`. `saved`/`not_saved` = contact is/isn't in the tenant's contact list. `enrolled` = served ONLY via outbound enrollment (see references/outbound-enrollment.md). |
+| PATCH | `/flows/{id}/audience` | flows:publish + active plan | `{"audience":"all"\|"saved"\|"not_saved"\|"enrolled"}`, or `{"audiences":["not_saved","ad"]}` to combine (any member matches; `ad` = arrived from a paid ad; `enrolled` cannot be combined) — traffic-and-experiments.md. `saved`/`not_saved` = contact is/isn't in the tenant's contact list. `enrolled` = served ONLY via outbound enrollment (see references/outbound-enrollment.md). |
 
 ## Tool utilities
 
 | Method | Path | Scope | Notes |
 |---|---|---|---|
 | GET | `/tool-types` | flows:read | Catalog of tool types with per-field config metadata. gcal types appear only when gcal is connected. |
-| POST | `/tool-transforms/evaluate` | flows:write | `{"expression":"...","response":{...},"args":{...}}` — dry-run an expr-lang transform |
-| POST | `/tools/image-upload` | flows:write | Upload a `send_image` asset. Consumes billable Meta media quota — confirm with the user. |
-| POST | `/tools/http-test` | — | NOT available to keys (SSRF boundary). Test HTTP tools via test-chat instead. |
+| POST | `/tool-transforms/evaluate` | flows:write | `{"expression":"...","response":{...},"args":{...}}` — dry-run a transform expression |
+| POST | `/tools/image-upload` | flows:write | File upload (`--file`). Asset for `send_image`. Uses the account's WhatsApp media quota — confirm with the user. |
+| POST | `/tools/voice-upload` | flows:write | File upload (`--file`). Asset for `send_voice_note` — media.md |
+| POST | `/tools/video-upload` | flows:write | JSON `{"url":"https://…"}`. Asset for `send_video` — media.md |
+| POST | `/flows/{id}/test-chat/attachments` | flows:write | File upload (`--file`). A file to attach to a test-chat turn — media.md |
+| POST | `/flows/context-preview` | flows:read | See what the model will receive for a set of instructions and metadata — prompt-architecture.md |
+| POST | `/flows/on-tap/eval` | flows:read | Evaluate a button-tap rule without sending anything — prompt-architecture.md |
+| POST | `/tools/http-test` | — | NOT available to keys, by design. Test HTTP tools via test-chat instead. |
 
 ## Flow templates
 
@@ -262,9 +288,35 @@ money. Full contract in
 | GET | `/conversations/{id}` | events:read |
 | GET | `/metrics/summary`, `/metrics/{name}` | metrics:read |
 
-Max 20-day range on agent-events. Event types: `tool_success`, `tool_error`,
-`llm_error`, `loop_max_iterations`, `tool_not_found`,
-`repeated_response_suppressed`.
+`/agent-events`: max 20-day range; also `&tool=a,b` (up to 20 names) and
+`&source=production|sandbox|all` (default `production`; test-chat turns are
+`sandbox`). `/metrics`: `from`/`to` required, max 90 days, optional
+`flow_id`. Event types and metric names are listed in
+[outbound-and-automation.md](outbound-and-automation.md).
+
+## Everything else (route index)
+
+Full contracts live in the reference named in the last column.
+
+| Method | Path | Scope | Reference |
+|---|---|---|---|
+| GET / PUT / DELETE | `/experiment` | flows:publish | traffic-and-experiments.md |
+| GET | `/triggers` | flows:read | traffic-and-experiments.md |
+| POST | `/triggers` · PATCH / DELETE `/triggers/{emoji}` | flows:publish | traffic-and-experiments.md |
+| GET / PATCH | `/router-settings` (default flow) | settings:read / settings:write | traffic-and-experiments.md |
+| GET | `/settings` | settings:read | traffic-and-experiments.md |
+| GET / PATCH | `/debounce-settings`, `/bo-mute-settings`, `/auto-reply-settings`, `/business-hours-settings` | settings:read / settings:write | traffic-and-experiments.md |
+| GET / POST | `/contacts` · POST `/contacts/import`, `/contacts/sync` · PATCH `/contacts/list`, `/contacts/{phone}/list` · DELETE `/contacts/{phone}` | contacts:read / contacts:write | traffic-and-experiments.md |
+| GET | `/enrollments?phone=`, `/conversations/lookup?phone=` | events:read + contacts:read | traffic-and-experiments.md |
+| DELETE | `/enrollments/{phone}` | messages:send | traffic-and-experiments.md |
+| POST | `/messages/text`, `/messages/media` | messages:send | outbound-and-automation.md |
+| GET | `/message-templates` | settings:read | outbound-and-automation.md |
+| GET / PUT | `/reminder-settings` · GET `/reminder-templates`, `/reminders`, `/reminders/summary` | settings:read / settings:write | outbound-and-automation.md |
+| PUT / DELETE | `/forwards/{to}` | conversations:forward | outbound-and-automation.md |
+| GET | `/messages`, `/message-statuses` | events:read + contacts:read | outbound-and-automation.md |
+| GET | `/whatsapp/health`, `/whatsapp/billing-status` | settings:read | outbound-and-automation.md |
+| GET | `/usage` | metrics:read | outbound-and-automation.md |
+| GET | `/partnerships`, `/referrals` | referrals:read | outbound-and-automation.md |
 
 ## Conversations by date range
 

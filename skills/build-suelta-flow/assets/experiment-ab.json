@@ -1,0 +1,50 @@
+{
+  "_usage": "Bodies for PUT /api/me/experiment (scope flows:publish). Pick ONE entry and send the value of its `body` as the whole request body. Replace the flow ids with real ones from GET /flows. Every variant must be published + enabled, have NO canary_config, and share the same audience.",
+
+  "create_50_50_alternating": {
+    "_when": "Start an A/B test between two assistants. round_robin alternates new contacts A,B,A,B — the right choice for small volumes, where an even split from day one matters.",
+    "body": {
+      "variants": [
+        { "flow_id": "3f6c1a2e-0b7d-4c55-9a41-7d2e8c1f0a11", "weight": 50 },
+        { "flow_id": "b81d9e44-5a20-4f3b-8c6e-2f9a7b3d6c22", "weight": 50 }
+      ],
+      "strategy": "round_robin"
+    }
+  },
+
+  "create_90_10_cautious": {
+    "_when": "Expose a risky new version to 1 in 10 new contacts. strategy omitted = hash on create (stateless, converges to the weights over many contacts).",
+    "body": {
+      "variants": [
+        { "flow_id": "3f6c1a2e-0b7d-4c55-9a41-7d2e8c1f0a11", "weight": 90 },
+        { "flow_id": "b81d9e44-5a20-4f3b-8c6e-2f9a7b3d6c22", "weight": 10 }
+      ]
+    }
+  },
+
+  "change_split_same_flows": {
+    "_when": "Change the split of the RUNNING experiment: same flow ids, new weights. Keeps the experiment id; only contacts not yet assigned use the new weights. Omitting strategy keeps the current one.",
+    "body": {
+      "variants": [
+        { "flow_id": "3f6c1a2e-0b7d-4c55-9a41-7d2e8c1f0a11", "weight": 70 },
+        { "flow_id": "b81d9e44-5a20-4f3b-8c6e-2f9a7b3d6c22", "weight": 30 }
+      ]
+    }
+  },
+
+  "three_variants": {
+    "_when": "Maximum is 3 variants. Weights are integers 1-100 and must sum to exactly 100.",
+    "body": {
+      "variants": [
+        { "flow_id": "3f6c1a2e-0b7d-4c55-9a41-7d2e8c1f0a11", "weight": 34 },
+        { "flow_id": "b81d9e44-5a20-4f3b-8c6e-2f9a7b3d6c22", "weight": 33 },
+        { "flow_id": "c92e0f55-6b31-4a4c-9d7f-3a0b8c4e7d33", "weight": 33 }
+      ],
+      "strategy": "round_robin"
+    }
+  },
+
+  "stop": {
+    "_when": "There is no stop body: DELETE /api/me/experiment (no body) ends the experiment. Then turn the losing flows off with PATCH /flows/{id}/toggle."
+  }
+}

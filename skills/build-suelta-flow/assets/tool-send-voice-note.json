@@ -1,0 +1,12 @@
+{
+  "name": "enviar_nota_bienvenida",
+  "description": "Envía la nota de voz de bienvenida grabada por la dueña. Úsala una sola vez, justo después de que el cliente diga qué servicio le interesa. No la uses en el saludo inicial ni si el cliente pide hablar con una persona.",
+  "type": "send_voice_note",
+  "return_direct": false,
+  "send_voice_note_config": {
+    "s3_key": "voice-notes/REPLACE-with-s3_key-from-the-voice-upload-response.ogg",
+    "meta_media_id": "REPLACE-with-meta_media_id-from-the-voice-upload-response",
+    "duration_seconds": 18.4,
+    "transcript": "Hola, te habla Marcela, de Estudio Sereno. Gracias por escribirnos. Te cuento que la primera clase de prueba no tiene costo y dura cuarenta y cinco minutos. Dime qué día te queda mejor y te reservamos el cupo."
+  }
+}
